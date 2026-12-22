@@ -63,7 +63,15 @@ class Twig_TokenParser_AutoEscape extends Twig_TokenParser
         }
 
         $stream->expect(Twig_Token::BLOCK_END_TYPE);
-        $body = $this->parser->subparse(array($this, 'decideBlockEnd'), true);
+        $this->parser->pushAutoescapeStrategy($value);
+        try {
+            $body = $this->parser->subparse(array($this, 'decideBlockEnd'), true);
+        } catch (Exception $e) {
+            $this->parser->popAutoescapeStrategy();
+
+            throw $e;
+        }
+        $this->parser->popAutoescapeStrategy();
         $stream->expect(Twig_Token::BLOCK_END_TYPE);
 
         return new Twig_Node_AutoEscape($value, $body, $lineno, $this->getTag());

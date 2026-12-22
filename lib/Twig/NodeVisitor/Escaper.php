@@ -38,6 +38,8 @@ class Twig_NodeVisitor_Escaper extends Twig_BaseNodeVisitor
             }
             $this->safeVars = array();
             $this->blocks = array();
+            // CVE-2026-156285: an embedded template starts with the strategy of the autoescape tag around the embed tag
+            $this->statusStack = $node->hasAttribute('autoescape') ? array($node->getAttribute('autoescape')) : array();
         } elseif ($node instanceof Twig_Node_AutoEscape) {
             $this->statusStack[] = $node->getAttribute('value');
         } elseif ($node instanceof Twig_Node_Block) {
@@ -55,6 +57,7 @@ class Twig_NodeVisitor_Escaper extends Twig_BaseNodeVisitor
             $this->defaultStrategy = false;
             $this->safeVars = array();
             $this->blocks = array();
+            $this->statusStack = array();
         } elseif ($node instanceof Twig_Node_Expression_Filter) {
             return $this->preEscapeFilterNode($node, $env);
         } elseif ($node instanceof Twig_Node_Print) {
