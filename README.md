@@ -19,6 +19,7 @@ EC-CUBE 3.0.18 pins `twig/twig` to 1.34.0. The last 1.x release needs PHP 7.2.5,
 | CVE-2026-133768 | Sandbox: the `join` filter exposed the properties of a non-iterable object (1.34.0-p3) |
 | CVE-2026-133770 | Sandbox: a template could call the constructor of a `Twig_Markup` instance again and rewrite content marked as safe (1.34.0-p3) |
 | CVE-2026-156285 | Autoescape: the blocks of `{% embed %}` ignored the strategy of the enclosing `{% autoescape %}` tag (1.34.0-p6) |
+| CVE-2026-156286 | Autoescape: macros, and the blocks defined in macros, ignored the strategy of the enclosing `{% autoescape %}` tag (1.34.0-p6) |
 
 ## PHP 7.4
 

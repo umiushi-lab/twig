@@ -43,7 +43,9 @@ class Twig_NodeVisitor_Escaper extends Twig_BaseNodeVisitor
         } elseif ($node instanceof Twig_Node_AutoEscape) {
             $this->statusStack[] = $node->getAttribute('value');
         } elseif ($node instanceof Twig_Node_Block) {
-            $this->statusStack[] = isset($this->blocks[$node->getAttribute('name')]) ? $this->blocks[$node->getAttribute('name')] : $this->needEscaping($env);
+            $this->statusStack[] = isset($this->blocks[$node->getAttribute('name')]) ? $this->blocks[$node->getAttribute('name')] : ($node->hasAttribute('autoescape') ? $node->getAttribute('autoescape') : $this->needEscaping($env));
+        } elseif ($node instanceof Twig_Node_Macro) {
+            $this->statusStack[] = $node->hasAttribute('autoescape') ? $node->getAttribute('autoescape') : $this->needEscaping($env);
         } elseif ($node instanceof Twig_Node_Import) {
             $this->safeVars[] = $node->getNode('var')->getAttribute('name');
         }
@@ -64,7 +66,7 @@ class Twig_NodeVisitor_Escaper extends Twig_BaseNodeVisitor
             return $this->escapePrintNode($node, $env, $this->needEscaping($env));
         }
 
-        if ($node instanceof Twig_Node_AutoEscape || $node instanceof Twig_Node_Block) {
+        if ($node instanceof Twig_Node_AutoEscape || $node instanceof Twig_Node_Block || $node instanceof Twig_Node_Macro) {
             array_pop($this->statusStack);
         } elseif ($node instanceof Twig_Node_BlockReference) {
             $this->blocks[$node->getAttribute('name')] = $this->needEscaping($env);
