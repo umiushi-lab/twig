@@ -330,6 +330,69 @@ EOF
         );
     }
 
+    /**
+     * CVE-2026-156288.
+     *
+     * @dataProvider getSandboxUnallowedToStringThroughArrayUnionTests
+     */
+    public function testSandboxUnallowedToStringThroughArrayUnion($template)
+    {
+        $twig = $this->getEnvironment(true, array(), array('index' => $template), array('if', 'for', 'include', 'extends', 'import', 'from', 'embed'), array('join', 'replace', 'sort'), array(), array(), array('include', 'max', 'min'));
+        FooObject::reset();
+        try {
+            $twig->loadTemplate('index')->render(self::$params);
+            $this->fail('Sandbox throws a SecurityError exception if __toString is called on an object inside an array union');
+        } catch (Twig_Sandbox_SecurityNotAllowedMethodError $e) {
+            $this->assertEquals('FooObject', $e->getClassName());
+            $this->assertEquals('__tostring', $e->getMethodName());
+        }
+        $this->assertSame(0, FooObject::$called['__toString']);
+    }
+
+    public function getSandboxUnallowedToStringThroughArrayUnionTests()
+    {
+        return array(
+            'join_var' => array('{{ (arr + [])|join(", ") }}'),
+            'join_right' => array('{{ ([] + [obj])|join }}'),
+            'join_mapping' => array('{{ ({k: obj} + {})|join }}'),
+            'join_chained' => array('{{ ([] + [] + [obj])|join }}'),
+            'replace_mapping' => array('{{ "x"|replace({x: obj} + {}) }}'),
+            'in' => array('{% if "foo" in ([obj] + []) %}LEAK{% endif %}'),
+            'not_in' => array('{% if "foo" not in ([obj] + []) %}{% else %}LEAK{% endif %}'),
+            'in_left' => array('{% if ([obj] + []) in [["foo"]] %}LEAK{% endif %}'),
+            'equal' => array('{% if ([obj] + []) == ["foo"] %}LEAK{% endif %}'),
+            'not_equal' => array('{% if ([obj] + []) != ["foo"] %}{% else %}LEAK{% endif %}'),
+            'less' => array('{% if ([obj] + []) < ["g"] %}LEAK{% endif %}'),
+            'greater' => array('{% if ([obj] + []) > ["a"] %}LEAK{% endif %}'),
+            'less_equal' => array('{% if ([obj] + []) <= ["g"] %}LEAK{% endif %}'),
+            'greater_equal' => array('{% if ([obj] + []) >= ["a"] %}LEAK{% endif %}'),
+            'nested' => array('{% if ([[obj]] + []) == [["foo"]] %}LEAK{% endif %}'),
+            'in_array_literal' => array('{% if [[obj] + []] == [["foo"]] %}LEAK{% endif %}'),
+            'ternary_operand' => array('{{ (true ? [obj] + [] : [])|join }}'),
+            'nullcoalesce_operand' => array('{{ (null ?? ([obj] + []))|join }}'),
+            'elvis_operand' => array('{{ (([obj] + []) ?: [])|join }}'),
+            'sort_input' => array('{% for x in ([obj, "a"] + [])|sort %}{% endfor %}'),
+            'max_argument' => array('{{ max([obj] + {1: "a"}) is same as("a") ? "1" : "0" }}'),
+            'min_argument' => array('{{ min([obj] + {1: "a"}) is same as("a") ? "1" : "0" }}'),
+            'include_function' => array('{{ include([obj] + []) }}'),
+            'include_tag' => array('{% include [obj] + [] %}'),
+            'extends' => array('{% extends [obj] + [] %}'),
+            'import' => array('{% import [obj] + [] as m %}'),
+            'from' => array('{% from [obj] + [] import m %}'),
+            'embed' => array('{% embed [obj] + [] %}{% endembed %}'),
+        );
+    }
+
+    public function testSandboxAllowsArrayUnion()
+    {
+        $twig = $this->getEnvironment(true, array(), array(
+            'index' => '{{ ([1, 2] + [3, 4, 5])|join(",") }}|{{ 1 + 2 }}|{{ -(1 - 3) }}|{{ ([obj] + [])|join }}|{{ "foo" in ([obj] + []) ? "in" : "out" }}|{{ include(["missing"] + {1: "layout"}) }}',
+            'layout' => 'layout',
+        ), array(), array('join'), array('FooObject' => '__toString'), array(), array('include'));
+
+        $this->assertSame('1,2,5|3|2|foo|in|layout', $twig->loadTemplate('index')->render(self::$params));
+    }
+
     protected function getEnvironment($sandboxed, $options, $templates, $tags = array(), $filters = array(), $methods = array(), $properties = array(), $functions = array())
     {
         $loader = new Twig_Loader_Array($templates);

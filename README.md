@@ -28,6 +28,8 @@ EC-CUBE 3.0.18 pins `twig/twig` to 1.34.0. The last 1.x release needs PHP 7.2.5,
 
 Not applicable to 1.34.0 (the code does not exist): CVE-2026-46628 (`spaceless` filter), CVE-2026-46635 and CVE-2026-48808 (`column` filter), CVE-2026-48805 (a 3.x file). CVE-2026-46627 is a documentation change upstream.
 
+Already covered since 1.34.0-p1: CVE-2026-156288 (`__toString()` reached through the array union `+` and the arithmetic operators). This fork checks every expression that is cast to a string, whatever its operator, so nothing had to be ported; the upstream tests were added.
+
 The sandbox fixes follow the final upstream design rather than each upstream patch, because 1.34 is built differently: the allow-list is checked each time a template's display method, block or macro runs. Clear the Twig cache after installing.
 
 ## Install
