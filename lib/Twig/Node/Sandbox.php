@@ -26,17 +26,24 @@ class Twig_Node_Sandbox extends Twig_Node
         $compiler
             ->addDebugInfo($this)
             ->write("\$sandbox = \$this->env->getExtension('Twig_Extension_Sandbox');\n")
-            ->write("if (!\$alreadySandboxed = \$sandbox->isSandboxed()) {\n")
+            ->write("\$sandbox->enterSandbox();\n")
+            ->write("try {\n")
             ->indent()
-            ->write("\$sandbox->enableSandbox();\n")
-            ->outdent()
-            ->write("}\n")
             ->subcompile($this->getNode('body'))
-            ->write("if (!\$alreadySandboxed) {\n")
+            ->outdent()
+            // no "finally" before PHP 5.5: PHP 7 errors, then the exceptions of PHP 5
+            ->write("} catch (Throwable \$e) {\n")
             ->indent()
-            ->write("\$sandbox->disableSandbox();\n")
+            ->write("\$sandbox->leaveSandbox();\n\n")
+            ->write("throw \$e;\n")
+            ->outdent()
+            ->write("} catch (Exception \$e) {\n")
+            ->indent()
+            ->write("\$sandbox->leaveSandbox();\n\n")
+            ->write("throw \$e;\n")
             ->outdent()
             ->write("}\n")
+            ->write("\$sandbox->leaveSandbox();\n")
         ;
     }
 }

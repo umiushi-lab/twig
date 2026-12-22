@@ -259,6 +259,77 @@ EOF
         $this->assertFalse($twig->getExtension('Twig_Extension_Sandbox')->isSandboxed(), 'Sandboxed include() function call should not leave Sandbox enabled when an error occurs.');
     }
 
+    /**
+     * CVE-2026-156287.
+     */
+    public function testSandboxStaysEnabledUntilEveryInterleavedSectionIsLeft()
+    {
+        $sandbox = new Twig_Extension_Sandbox(new Twig_Sandbox_SecurityPolicy());
+
+        // two renders that run interleaved: the first one leaves its section while the second one is still in its own
+        $sandbox->enterSandbox();
+        $sandbox->enterSandbox();
+        $sandbox->leaveSandbox();
+        $this->assertTrue($sandbox->isSandboxed());
+
+        $sandbox->leaveSandbox();
+        $this->assertFalse($sandbox->isSandboxed());
+    }
+
+    public function testSandboxSectionsDoNotChangeTheStateSetByEnableSandbox()
+    {
+        $sandbox = new Twig_Extension_Sandbox(new Twig_Sandbox_SecurityPolicy());
+
+        $sandbox->enableSandbox();
+        $sandbox->enterSandbox();
+        $sandbox->leaveSandbox();
+        $this->assertTrue($sandbox->isSandboxed());
+
+        $sandbox->disableSandbox();
+        $this->assertFalse($sandbox->isSandboxed());
+    }
+
+    /**
+     * @dataProvider getSandboxedSectionTests
+     */
+    public function testSandboxIsOnlyEnabledInsideTheSection($template)
+    {
+        $twig = $this->getEnvironment(false, array(), array(
+            'index' => '{{ sandboxed() }}'.$template.'{{ sandboxed() }}',
+            'included' => '{{ sandboxed() }}',
+        ), array(), array(), array(), array(), array('sandboxed'));
+        $sandbox = $twig->getExtension('Twig_Extension_Sandbox');
+        $twig->addFunction(new Twig_SimpleFunction('sandboxed', function () use ($sandbox) {
+            return $sandbox->isSandboxed() ? '1' : '0';
+        }));
+
+        $this->assertSame('010', $twig->render('index'));
+    }
+
+    /**
+     * @dataProvider getSandboxedSectionTests
+     */
+    public function testSandboxIsDisabledAfterAnErrorInTheSection($template)
+    {
+        $twig = $this->getEnvironment(false, array(), array('index' => $template, 'included' => '{{ "a"|upper }}'));
+
+        try {
+            $twig->render('index');
+            $this->fail('The included template is sandboxed.');
+        } catch (Twig_Sandbox_SecurityNotAllowedFilterError $e) {
+        }
+
+        $this->assertFalse($twig->getExtension('Twig_Extension_Sandbox')->isSandboxed());
+    }
+
+    public function getSandboxedSectionTests()
+    {
+        return array(
+            'tag' => array('{% sandbox %}{% include "included" %}{% endsandbox %}'),
+            'function' => array('{{ include("included", sandboxed=true) }}'),
+        );
+    }
+
     protected function getEnvironment($sandboxed, $options, $templates, $tags = array(), $filters = array(), $methods = array(), $properties = array(), $functions = array())
     {
         $loader = new Twig_Loader_Array($templates);

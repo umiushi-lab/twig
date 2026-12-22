@@ -17,6 +17,7 @@ class Twig_Extension_Sandbox extends Twig_Extension
     protected $sandboxedGlobally;
     protected $sandboxed;
     protected $policy;
+    private $sandboxDepth = 0;
 
     public function __construct(Twig_Sandbox_SecurityPolicyInterface $policy, $sandboxed = false)
     {
@@ -44,9 +45,32 @@ class Twig_Extension_Sandbox extends Twig_Extension
         $this->sandboxed = false;
     }
 
+    /**
+     * Enters a section sandboxed by the "sandbox" tag or by the "sandboxed" argument of the "include" function.
+     *
+     * CVE-2026-156287: sections are counted, so that a render leaving its section does not disable the sandbox
+     * for other renders that run interleaved (coroutines).
+     *
+     * @internal
+     */
+    public function enterSandbox()
+    {
+        ++$this->sandboxDepth;
+    }
+
+    /**
+     * Leaves a section entered with enterSandbox().
+     *
+     * @internal
+     */
+    public function leaveSandbox()
+    {
+        --$this->sandboxDepth;
+    }
+
     public function isSandboxed()
     {
-        return $this->sandboxedGlobally || $this->sandboxed;
+        return $this->sandboxedGlobally || $this->sandboxed || 0 < $this->sandboxDepth;
     }
 
     public function isSandboxedGlobally()
