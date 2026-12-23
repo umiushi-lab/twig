@@ -1,0 +1,20 @@
+--TEST--
+"autoescape" tag applies escaping on the blocks of nested embedded templates
+--TEMPLATE--
+{% autoescape 'js' %}{% embed 'layout.twig' %}{% block content %}{% embed 'layout.twig' %}{% block content %}{{ var }}{% endblock %}{% endembed %}{% endblock %}{% endembed %}{% endautoescape %}
+
+{% autoescape 'js' %}{% embed 'layout.twig' %}{% block content %}{% autoescape 'css' %}{% embed 'layout.twig' %}{% block content %}{{ var }}{% endblock %}{% endembed %}{% endautoescape %}{% endblock %}{% endembed %}{% endautoescape %}
+
+{% embed 'layout.twig' %}{% block content %}{% autoescape 'js' %}{% embed 'layout.twig' %}{% block content %}{{ var }}{% endblock %}{% endembed %}{% endautoescape %}{{ var }}{% endblock %}{% endembed %}
+--TEMPLATE(layout.twig)--
+{% block content %}{% endblock %}
+--DATA--
+return array('var' => '<br />')
+--EXPECT--
+\x3Cbr\x20\x2F\x3E
+
+
+\3C br\20 \2F \3E 
+
+
+\x3Cbr\x20\x2F\x3E&lt;br /&gt;

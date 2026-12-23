@@ -29,13 +29,19 @@ class Twig_Tests_Node_SandboxTest extends Twig_Test_NodeTestCase
         $tests[] = array($node, <<<EOF
 // line 1
 \$sandbox = \$this->env->getExtension('Twig_Extension_Sandbox');
-if (!\$alreadySandboxed = \$sandbox->isSandboxed()) {
-    \$sandbox->enableSandbox();
+\$sandbox->enterSandbox();
+try {
+    echo "foo";
+} catch (Throwable \$e) {
+    \$sandbox->leaveSandbox();
+
+    throw \$e;
+} catch (Exception \$e) {
+    \$sandbox->leaveSandbox();
+
+    throw \$e;
 }
-echo "foo";
-if (!\$alreadySandboxed) {
-    \$sandbox->disableSandbox();
-}
+\$sandbox->leaveSandbox();
 EOF
         );
 

@@ -1481,7 +1481,6 @@ function twig_test_iterable($value)
  */
 function twig_include(Twig_Environment $env, $context, $template, $variables = array(), $withContext = true, $ignoreMissing = false, $sandboxed = false)
 {
-    $alreadySandboxed = false;
     $sandbox = null;
     if ($withContext) {
         $variables = array_merge($context, $variables);
@@ -1489,9 +1488,7 @@ function twig_include(Twig_Environment $env, $context, $template, $variables = a
 
     if ($isSandboxed = $sandboxed && $env->hasExtension('Twig_Extension_Sandbox')) {
         $sandbox = $env->getExtension('Twig_Extension_Sandbox');
-        if (!$alreadySandboxed = $sandbox->isSandboxed()) {
-            $sandbox->enableSandbox();
-        }
+        $sandbox->enterSandbox();
     }
 
     $result = null;
@@ -1499,28 +1496,28 @@ function twig_include(Twig_Environment $env, $context, $template, $variables = a
         $result = $env->resolveTemplate($template)->render($variables);
     } catch (Twig_Error_Loader $e) {
         if (!$ignoreMissing) {
-            if ($isSandboxed && !$alreadySandboxed) {
-                $sandbox->disableSandbox();
+            if ($isSandboxed) {
+                $sandbox->leaveSandbox();
             }
 
             throw $e;
         }
     } catch (Throwable $e) {
-        if ($isSandboxed && !$alreadySandboxed) {
-            $sandbox->disableSandbox();
+        if ($isSandboxed) {
+            $sandbox->leaveSandbox();
         }
 
         throw $e;
     } catch (Exception $e) {
-        if ($isSandboxed && !$alreadySandboxed) {
-            $sandbox->disableSandbox();
+        if ($isSandboxed) {
+            $sandbox->leaveSandbox();
         }
 
         throw $e;
     }
 
-    if ($isSandboxed && !$alreadySandboxed) {
-        $sandbox->disableSandbox();
+    if ($isSandboxed) {
+        $sandbox->leaveSandbox();
     }
 
     return $result;

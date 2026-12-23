@@ -35,6 +35,7 @@ class Twig_Parser implements Twig_ParserInterface
     protected $traits;
     protected $embeddedTemplates = array();
     protected $embeddedTemplateParent;
+    private $autoescapeStack = array();
 
     public function __construct(Twig_Environment $env)
     {
@@ -84,6 +85,12 @@ class Twig_Parser implements Twig_ParserInterface
         unset($vars['stack'], $vars['env'], $vars['handlers'], $vars['visitors'], $vars['expressionParser'], $vars['reservedMacroNames']);
         $this->stack[] = $vars;
 
+        // CVE-2026-156285: templates embedded in the current one are parsed from the same stream and keep the
+        // enclosing autoescape strategy
+        if ($stream !== $this->stream) {
+            $this->autoescapeStack = array();
+        }
+
         // tag handlers
         if (null === $this->handlers) {
             $this->handlers = $this->env->getTokenParsers();
@@ -132,6 +139,10 @@ class Twig_Parser implements Twig_ParserInterface
 
         $node = new Twig_Node_Module(new Twig_Node_Body(array($body)), $this->parent, new Twig_Node($this->blocks), new Twig_Node($this->macros), new Twig_Node($this->traits), $this->embeddedTemplates, $stream->getSourceContext());
 
+        if ($this->autoescapeStack) {
+            $node->setAttribute('autoescape', end($this->autoescapeStack));
+        }
+
         $traverser = new Twig_NodeTraverser($this->env, $this->visitors);
 
         $node = $traverser->traverse($node);
@@ -142,6 +153,24 @@ class Twig_Parser implements Twig_ParserInterface
         }
 
         return $node;
+    }
+
+    /**
+     * @param string|false $strategy
+     *
+     * @internal
+     */
+    public function pushAutoescapeStrategy($strategy)
+    {
+        $this->autoescapeStack[] = $strategy;
+    }
+
+    /**
+     * @internal
+     */
+    public function popAutoescapeStrategy()
+    {
+        array_pop($this->autoescapeStack);
     }
 
     public function subparse($test, $dropNeedle = false)
@@ -270,6 +299,11 @@ class Twig_Parser implements Twig_ParserInterface
 
     public function setBlock($name, Twig_Node_Block $value)
     {
+        // CVE-2026-156286: a block of a macro is compiled away from the autoescape tag around it
+        if ($this->autoescapeStack) {
+            $value->setAttribute('autoescape', end($this->autoescapeStack));
+        }
+
         $this->blocks[$name] = new Twig_Node_Body(array($value), array(), $value->getTemplateLine());
     }
 
@@ -282,6 +316,11 @@ class Twig_Parser implements Twig_ParserInterface
     {
         if ($this->isReservedMacroName($name)) {
             throw new Twig_Error_Syntax(sprintf('"%s" cannot be used as a macro name as it is a reserved keyword.', $name), $node->getTemplateLine(), $this->stream->getSourceContext());
+        }
+
+        // CVE-2026-156286: a macro is compiled away from the autoescape tag around it
+        if ($this->autoescapeStack) {
+            $node->setAttribute('autoescape', end($this->autoescapeStack));
         }
 
         $this->macros[$name] = $node;
