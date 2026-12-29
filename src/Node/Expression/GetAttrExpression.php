@@ -31,6 +31,8 @@ class GetAttrExpression extends AbstractExpression
     public function compile(Compiler $compiler)
     {
         $env = $compiler->getEnvironment();
+        $sandboxed = $env->hasExtension(SandboxExtension::class);
+        $var = null;
 
         // optimize array calls
         if (
@@ -47,14 +49,18 @@ class GetAttrExpression extends AbstractExpression
                 ->raw($var)
                 ->raw(') || ')
                 ->raw($var)
-                ->raw(' instanceof ArrayAccess ? (')
+                ->raw($sandboxed ? ' instanceof ArrayAccess && in_array(get_class('.$var.'), \Twig\Extension\CoreExtension::ARRAY_LIKE_CLASSES, true) ? (' : ' instanceof ArrayAccess ? (')
                 ->raw($var)
                 ->raw('[')
                 ->subcompile($this->getNode('attribute'))
-                ->raw('] ?? null) : null)')
+                ->raw('] ?? null) : ')
             ;
 
-            return;
+            if (!$sandboxed) {
+                $compiler->raw('null)');
+
+                return;
+            }
         }
 
         $compiler->raw('twig_get_attribute($this->env, $this->source, ');
@@ -63,8 +69,10 @@ class GetAttrExpression extends AbstractExpression
             $this->getNode('node')->setAttribute('ignore_strict_check', true);
         }
 
+        // the node has already been evaluated when array calls are optimized
+        null === $var ? $compiler->subcompile($this->getNode('node')) : $compiler->raw($var);
+
         $compiler
-            ->subcompile($this->getNode('node'))
             ->raw(', ')
             ->subcompile($this->getNode('attribute'))
         ;
@@ -79,9 +87,9 @@ class GetAttrExpression extends AbstractExpression
             ->repr($this->getAttribute('type'))
             ->raw(', ')->repr($this->getAttribute('is_defined_test'))
             ->raw(', ')->repr($this->getAttribute('ignore_strict_check'))
-            ->raw(', ')->repr($env->hasExtension(SandboxExtension::class))
+            ->raw(', ')->repr($sandboxed)
             ->raw(', ')->repr($this->getNode('node')->getTemplateLine())
-            ->raw(')')
+            ->raw(null === $var ? ')' : '))')
         ;
     }
 }

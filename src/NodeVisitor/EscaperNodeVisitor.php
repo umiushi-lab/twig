@@ -21,7 +21,7 @@ use Twig\Node\Expression\ConditionalExpression;
 use Twig\Node\Expression\ConstantExpression;
 use Twig\Node\Expression\FilterExpression;
 use Twig\Node\Expression\InlinePrint;
-use Twig\Node\ImportNode;
+use Twig\Node\MacroNode;
 use Twig\Node\ModuleNode;
 use Twig\Node\Node;
 use Twig\Node\PrintNode;
@@ -37,7 +37,6 @@ final class EscaperNodeVisitor extends AbstractNodeVisitor
     private $safeAnalysis;
     private $traverser;
     private $defaultStrategy = false;
-    private $safeVars = [];
 
     public function __construct()
     {
@@ -50,14 +49,15 @@ final class EscaperNodeVisitor extends AbstractNodeVisitor
             if ($env->hasExtension(EscaperExtension::class) && $defaultStrategy = $env->getExtension(EscaperExtension::class)->getDefaultStrategy($node->getTemplateName())) {
                 $this->defaultStrategy = $defaultStrategy;
             }
-            $this->safeVars = [];
             $this->blocks = [];
+            // an embedded template starts with the strategy of the autoescape tag around it
+            $this->statusStack = $node->hasAttribute('autoescape') ? [$node->getAttribute('autoescape')] : [];
         } elseif ($node instanceof AutoEscapeNode) {
             $this->statusStack[] = $node->getAttribute('value');
         } elseif ($node instanceof BlockNode) {
-            $this->statusStack[] = isset($this->blocks[$node->getAttribute('name')]) ? $this->blocks[$node->getAttribute('name')] : $this->needEscaping($env);
-        } elseif ($node instanceof ImportNode) {
-            $this->safeVars[] = $node->getNode('var')->getAttribute('name');
+            $this->statusStack[] = $this->blocks[$node->getAttribute('name')] ?? ($node->hasAttribute('autoescape') ? $node->getAttribute('autoescape') : $this->needEscaping($env));
+        } elseif ($node instanceof MacroNode) {
+            $this->statusStack[] = $node->hasAttribute('autoescape') ? $node->getAttribute('autoescape') : $this->needEscaping($env);
         }
 
         return $node;
@@ -67,7 +67,6 @@ final class EscaperNodeVisitor extends AbstractNodeVisitor
     {
         if ($node instanceof ModuleNode) {
             $this->defaultStrategy = false;
-            $this->safeVars = [];
             $this->blocks = [];
         } elseif ($node instanceof FilterExpression) {
             return $this->preEscapeFilterNode($node, $env);
@@ -80,7 +79,7 @@ final class EscaperNodeVisitor extends AbstractNodeVisitor
             return $this->escapePrintNode($node, $env, $type);
         }
 
-        if ($node instanceof AutoEscapeNode || $node instanceof BlockNode) {
+        if ($node instanceof AutoEscapeNode || $node instanceof BlockNode || $node instanceof MacroNode) {
             array_pop($this->statusStack);
         } elseif ($node instanceof BlockReferenceNode) {
             $this->blocks[$node->getAttribute('name')] = $this->needEscaping($env);
@@ -171,8 +170,6 @@ final class EscaperNodeVisitor extends AbstractNodeVisitor
             if (null === $this->traverser) {
                 $this->traverser = new NodeTraverser($env, [$this->safeAnalysis]);
             }
-
-            $this->safeAnalysis->setSafeVars($this->safeVars);
 
             $this->traverser->traverse($expression);
             $safe = $this->safeAnalysis->getSafe($expression);

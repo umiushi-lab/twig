@@ -983,7 +983,8 @@ class Environment
             $this->extensionSet->getSignature(),
             \PHP_MAJOR_VERSION,
             \PHP_MINOR_VERSION,
-            self::VERSION,
+            // templates compiled by the original 2.16.1 must not be used: they don't have the security checks
+            self::VERSION.'-p1',
             (int) $this->debug,
             $this->baseTemplateClass,
             (int) $this->strictVariables,

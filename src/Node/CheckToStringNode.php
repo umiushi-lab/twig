@@ -26,17 +26,19 @@ use Twig\Node\Expression\AbstractExpression;
  */
 class CheckToStringNode extends AbstractExpression
 {
-    public function __construct(AbstractExpression $expr)
+    public function __construct(AbstractExpression $expr, bool $checkSecurity = false)
     {
-        parent::__construct(['expr' => $expr], [], $expr->getTemplateLine(), $expr->getNodeTag());
+        parent::__construct(['expr' => $expr], ['check_security' => $checkSecurity], $expr->getTemplateLine(), $expr->getNodeTag());
     }
 
     public function compile(Compiler $compiler)
     {
         $expr = $this->getNode('expr');
         $compiler
-            ->raw('$this->sandbox->ensureToStringAllowed(')
+            // the allow-list must be checked before the expression runs
+            ->raw($this->getAttribute('check_security') ? '$this->sandbox->ensureToStringAllowed(($this->checkSecurity() || true) ? ' : '$this->sandbox->ensureToStringAllowed(')
             ->subcompile($expr)
+            ->raw($this->getAttribute('check_security') ? ' : null' : '')
             ->raw(', ')
             ->repr($expr->getTemplateLine())
             ->raw(', $this->source)')
