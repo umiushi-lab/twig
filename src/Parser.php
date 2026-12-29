@@ -48,6 +48,8 @@ class Parser
     private $traits;
     private $embeddedTemplates = [];
     private $varNameSalt = 0;
+    private $embeddedTemplateParent;
+    private $autoescapeStack = [];
 
     public function __construct(Environment $env)
     {
@@ -61,9 +63,17 @@ class Parser
 
     public function parse(TokenStream $stream, $test = null, $dropNeedle = false)
     {
+        $embeddedTemplateParent = $this->embeddedTemplateParent;
+        $this->embeddedTemplateParent = null;
+
         $vars = get_object_vars($this);
         unset($vars['stack'], $vars['env'], $vars['handlers'], $vars['visitors'], $vars['expressionParser'], $vars['reservedMacroNames'], $vars['varNameSalt']);
         $this->stack[] = $vars;
+
+        // templates embedded in the current one are parsed from the same stream and keep the enclosing autoescape strategy
+        if ($stream !== $this->stream) {
+            $this->autoescapeStack = [];
+        }
 
         // tag handlers
         if (null === $this->handlers) {
@@ -96,6 +106,11 @@ class Parser
         try {
             $body = $this->subparse($test, $dropNeedle);
 
+            // set before the node visitors run, so that they see the parent expression like any other expression
+            if (null !== $embeddedTemplateParent) {
+                $this->parent = $embeddedTemplateParent;
+            }
+
             if (null !== $this->parent && null === $body = $this->filterBodyNodes($body)) {
                 $body = new Node();
             }
@@ -113,6 +128,10 @@ class Parser
 
         $node = new ModuleNode(new BodyNode([$body]), $this->parent, new Node($this->blocks), new Node($this->macros), new Node($this->traits), $this->embeddedTemplates, $stream->getSourceContext());
 
+        if ($this->autoescapeStack) {
+            $node->setAttribute('autoescape', end($this->autoescapeStack));
+        }
+
         $traverser = new NodeTraverser($this->env, $this->visitors);
 
         $node = $traverser->traverse($node);
@@ -123,6 +142,41 @@ class Parser
         }
 
         return $node;
+    }
+
+    /**
+     * Parses the body of an "embed" tag with the given parent expression.
+     *
+     * @internal
+     */
+    public function parseEmbeddedTemplate(TokenStream $stream, AbstractExpression $parent, $test): ModuleNode
+    {
+        $previous = $this->embeddedTemplateParent;
+        $this->embeddedTemplateParent = $parent;
+
+        try {
+            return $this->parse($stream, $test, true);
+        } finally {
+            $this->embeddedTemplateParent = $previous;
+        }
+    }
+
+    /**
+     * @param string|false $strategy
+     *
+     * @internal
+     */
+    public function pushAutoescapeStrategy($strategy)
+    {
+        $this->autoescapeStack[] = $strategy;
+    }
+
+    /**
+     * @internal
+     */
+    public function popAutoescapeStrategy()
+    {
+        array_pop($this->autoescapeStack);
     }
 
     public function subparse($test, $dropNeedle = false)
@@ -231,6 +285,11 @@ class Parser
 
     public function setBlock($name, BlockNode $value)
     {
+        // a block defined in a macro is compiled away from the autoescape tag around it
+        if ($this->autoescapeStack) {
+            $value->setAttribute('autoescape', end($this->autoescapeStack));
+        }
+
         $this->blocks[$name] = new BodyNode([$value], [], $value->getTemplateLine());
     }
 
@@ -241,6 +300,11 @@ class Parser
 
     public function setMacro($name, MacroNode $node)
     {
+        // a macro is compiled away from the autoescape tag around it
+        if ($this->autoescapeStack) {
+            $node->setAttribute('autoescape', end($this->autoescapeStack));
+        }
+
         $this->macros[$name] = $node;
     }
 
