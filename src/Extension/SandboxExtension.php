@@ -12,6 +12,8 @@
 namespace Twig\Extension;
 
 use Twig\NodeVisitor\SandboxNodeVisitor;
+use Twig\Sandbox\CheckedIterator;
+use Twig\Sandbox\SecurityError;
 use Twig\Sandbox\SecurityNotAllowedMethodError;
 use Twig\Sandbox\SecurityNotAllowedPropertyError;
 use Twig\Sandbox\SecurityPolicyInterface;
@@ -25,6 +27,7 @@ final class SandboxExtension extends AbstractExtension
     private $sandboxed;
     private $policy;
     private $sourcePolicy;
+    private $sandboxDepth = 0;
 
     public function __construct(SecurityPolicyInterface $policy, $sandboxed = false, SourcePolicyInterface $sourcePolicy = null)
     {
@@ -53,9 +56,40 @@ final class SandboxExtension extends AbstractExtension
         $this->sandboxed = false;
     }
 
+    /**
+     * Enters a section sandboxed by the "sandbox" tag or by the "sandboxed" argument of the "include" function.
+     *
+     * CVE-2026-156287: sections are counted, so that a render leaving its section doesn't disable the sandbox for
+     * other renders that run interleaved, for example in fibers.
+     *
+     * @internal
+     */
+    public function enterSandbox()
+    {
+        ++$this->sandboxDepth;
+    }
+
+    /**
+     * Leaves a section entered with enterSandbox().
+     *
+     * @internal
+     */
+    public function leaveSandbox()
+    {
+        --$this->sandboxDepth;
+    }
+
+    /**
+     * @internal
+     */
+    public function hasSourcePolicy(): bool
+    {
+        return null !== $this->sourcePolicy;
+    }
+
     public function isSandboxed(Source $source = null)
     {
-        return $this->sandboxedGlobally || $this->sandboxed || $this->isSourceSandboxed($source);
+        return $this->sandboxedGlobally || $this->sandboxed || 0 < $this->sandboxDepth || $this->isSourceSandboxed($source);
     }
 
     public function isSandboxedGlobally()
@@ -119,7 +153,40 @@ final class SandboxExtension extends AbstractExtension
 
     public function ensureToStringAllowed($obj, int $lineno = -1, Source $source = null)
     {
-        if ($this->isSandboxed($source) && \is_object($obj) && method_exists($obj, '__toString')) {
+        if ((!\is_object($obj) && !\is_array($obj)) || !$this->isSandboxed($source)) {
+            return $obj;
+        }
+
+        return $this->doEnsureToStringAllowed($obj, $lineno, $source, new \SplObjectStorage(), 0);
+    }
+
+    /**
+     * Checks a value and the values it contains, as filters like "join" or "replace" cast the items one by one.
+     */
+    private function doEnsureToStringAllowed($obj, int $lineno, ?Source $source, \SplObjectStorage $seen, int $depth)
+    {
+        if (!\is_object($obj) && !\is_array($obj)) {
+            return $obj;
+        }
+
+        if ($depth > 64) {
+            // refuse instead of leaving a part unchecked (an array can contain itself by reference)
+            throw new SecurityError('The value is nested too deeply to be checked by the sandbox.', $lineno, $source);
+        }
+
+        if (\is_array($obj)) {
+            foreach ($obj as $key => $value) {
+                $checked = $this->doEnsureToStringAllowed($value, $lineno, $source, $seen, $depth + 1);
+                if ($checked !== $value) {
+                    // a single-pass iterator has been replaced by its items
+                    $obj[$key] = $checked;
+                }
+            }
+
+            return $obj;
+        }
+
+        if (method_exists($obj, '__toString')) {
             try {
                 $this->policy->checkMethodAllowed($obj, '__toString');
             } catch (SecurityNotAllowedMethodError $e) {
@@ -130,7 +197,28 @@ final class SandboxExtension extends AbstractExtension
             }
         }
 
-        return $obj;
+        if (!$obj instanceof \Traversable || isset($seen[$obj])) {
+            return $obj;
+        }
+        $seen[$obj] = true;
+
+        // getIterator() can be called again: check the items and keep the original object
+        if ($obj instanceof \IteratorAggregate) {
+            foreach ($obj as $value) {
+                $this->doEnsureToStringAllowed($value, $lineno, $source, $seen, $depth + 1);
+            }
+
+            return $obj;
+        }
+
+        // an iterator may be readable only once: read it here, and hand over what has been checked
+        $keys = $values = [];
+        foreach ($obj as $key => $value) {
+            $keys[] = $key;
+            $values[] = $this->doEnsureToStringAllowed($value, $lineno, $source, $seen, $depth + 1);
+        }
+
+        return method_exists($obj, '__toString') ? $obj : new CheckedIterator($keys, $values);
     }
 }
 
